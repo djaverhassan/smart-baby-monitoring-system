@@ -1,0 +1,15 @@
+.pio/
+.tools/
+.vscode/
+*.pyc
+__pycache__/
+.env
+.env.*
+!.env.example
+secrets.h
+*.pem
+*.key
+*.log
+*.sqlite*
+*.wav
+*.mp3
