@@ -1,0 +1,77 @@
+#include "display.h"
+#include "lcd.h"
+#include <stdio.h>
+
+#define BACK    0x08e5
+#define MUTED   0x9db9
+#define AQUA    0x5f78
+#define AMBER   0xff07
+#define CORAL   0xfacb
+#define RULE    0x226b
+
+static void label(unsigned x, unsigned y, const char *text)
+{
+    lcd_draw_string(x, y, text, LCD_FONT_16, MUTED, BACK);
+}
+
+void display_init(void)
+{
+    lcd_clear(BACK);
+    lcd_draw_string(8, 6, "Room monitor", LCD_FONT_24, LCD_WHITE, BACK);
+    label(184, 11, "LOCAL");
+    lcd_fill_rect(8, 35, 224, 1, RULE);
+    label(8, 44, "TEMP / C");
+    label(128, 44, "HUMIDITY / %");
+    label(8, 103, "LIGHT / lx");
+    label(128, 103, "PROX / raw");
+    lcd_fill_rect(8, 150, 224, 1, RULE);
+    label(8, 158, "Device");
+    label(8, 216, "LEFT Mute     RIGHT Test");
+}
+
+static void tenths(unsigned x, int value, bool valid, bool alert)
+{
+    char field[12] = "  --  ";
+    if (valid) {
+        int n = value < 0 ? -value : value;
+        char number[10];
+        snprintf(number, sizeof number, "%s%d.%d", value < 0 ? "-" : "", n / 10, n % 10);
+        snprintf(field, sizeof field, "%-6s", number);
+    }
+    lcd_draw_string(x, 63, field, LCD_FONT_32, !valid ? CORAL : alert ? AMBER : AQUA, BACK);
+}
+
+static void integer(unsigned x, unsigned value, bool valid)
+{
+    char field[12] = "  --  ";
+    if (valid) snprintf(field, sizeof field, "%-6u", value);
+    lcd_draw_string(x, 121, field, LCD_FONT_24, valid ? LCD_WHITE : CORAL, BACK);
+}
+
+void display_update(const Snapshot *view)
+{
+    const Monitor *m = &view->monitor;
+    const Sample *s = &m->sample;
+    tenths(8, s->temp_dC, s->valid & CLIMATE, m->active & TEMP_ALERT);
+    tenths(128, s->humidity_dPct, s->valid & CLIMATE, m->active & RH_ALERT);
+    integer(8, s->lux, s->valid & LIGHT);
+    integer(128, s->proximity, s->valid & PROXIMITY);
+    const char *pose = !(s->valid & MOTION) ? "No reading" :
+                       (m->active & TILT_ALERT) ? "Tilted    " : "No tilt   ";
+    lcd_draw_string(128, 158, pose, LCD_FONT_16, LCD_WHITE, BACK);
+
+    const char *state;
+    uint16_t color = CORAL;
+    if (m->stale) state = "No fresh readings";
+    else if (!m->received) { state = "Reading sensors"; color = MUTED; }
+    else if (m->active & ~m->acknowledged) {
+        state = monitor_missing(m) ? "Alert + fault" : "Check readings";
+        color = AMBER;
+    } else if (monitor_missing(m)) state = "Sensor fault";
+    else if (m->active) { state = "Alert muted"; color = AMBER; }
+    else { state = "Sensors online"; color = AQUA; }
+    if (view->testing) { state = "Alarm test"; color = AMBER; }
+    char line[20];
+    snprintf(line, sizeof line, "%-18s", state);
+    lcd_draw_string(8, 182, line, LCD_FONT_24, color, BACK);
+}
