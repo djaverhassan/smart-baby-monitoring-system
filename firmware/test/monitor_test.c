@@ -1,5 +1,6 @@
 /* Return the failing source line, or zero. This also runs on a host C compiler. */
 #include "monitor.h"
+#include "rw007.h"
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main(void)
@@ -64,5 +65,37 @@ int main(void)
     s.ms = 3000;
     monitor_accept(&m, &s);
     CHECK(!m.stale && !m.active && !monitor_missing(&m));
+    monitor_cry(&m, true);
+    monitor_ack(&m);
+    monitor_accept(&m, &s);
+    CHECK(m.active == (CRY_ALERT | RH_ALERT) && m.acknowledged == CRY_ALERT);
+    monitor_tick(&m, 6100);
+    CHECK(m.stale && m.active == CRY_ALERT && m.acknowledged == CRY_ALERT);
+    monitor_cry(&m, false);
+    monitor_cry(&m, true);
+    CHECK(m.active == CRY_ALERT && !m.acknowledged);
+
+    /* Reject bad phases, stale sequences and bogus lengths before any copy. */
+    uint8_t h[16] = {0,0x41,0,0,0x34,0x12,24,0,0xfe,0xdc,0xba,0x98,0x76,0x54,0x32,0x10};
+    uint16_t length;
+    bool ready;
+    CHECK(rw_response(h, 4, 0x1234, &length, &ready) && length == 24 && ready);
+    CHECK(!rw_response(h, 3, 0x1234, &length, &ready));
+    CHECK(!rw_response(h, 4, 0x1233, &length, &ready));
+    h[7] = 6;
+    CHECK(!rw_response(h, 4, 0x1234, &length, &ready));
+    uint8_t f[24] = {16,0,0,0,5,0,0,0,5,0,0,0,4,0,0,0,0,0,0,0,'2','.','1',0};
+    Packet packet;
+    CHECK(rw_decode(&packet, f, sizeof f) && packet.type == RW_REPLY &&
+          packet.command == RW_VERSION && packet.length == 4 && packet.data[2] == '1');
+    CHECK(!rw_decode(&packet, f, sizeof f - 1));
+    f[12] = 255;
+    CHECK(!rw_decode(&packet, f, sizeof f));
+    uint8_t join[RW_JOIN_SIZE];
+    CHECK(!rw_join_data(join, "", "abcdefgh"));
+    CHECK(!rw_join_data(join, "Lab", "short"));
+    CHECK(!rw_join_data(join, "Lab", "12345678901234567890123456789012"));
+    CHECK(rw_join_data(join, "Lab", "abcdefgh") && join[16] == 3 &&
+          join[17] == 'L' && join[60] == 'a' && join[68] == 0);
     return 0;
 }

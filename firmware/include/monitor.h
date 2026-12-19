@@ -19,7 +19,7 @@ bool decode_aht21(Sample *s, const uint8_t frame[7]);
 void decode_ap3216(Sample *s, const uint8_t frame[4]);
 void decode_icm(Sample *s, const uint8_t frame[6]);
 
-enum { TEMP_ALERT = 1, RH_ALERT = 2, TILT_ALERT = 4 };
+enum { TEMP_ALERT = 1, RH_ALERT = 2, TILT_ALERT = 4, CRY_ALERT = 8 };
 typedef struct {
     Sample sample;
     uint8_t previous, active, acknowledged;
@@ -29,4 +29,5 @@ typedef struct {
 void monitor_accept(Monitor *m, const Sample *s);
 void monitor_tick(Monitor *m, uint32_t now);
 void monitor_ack(Monitor *m);
+void monitor_cry(Monitor *m, bool confirmed);
 uint8_t monitor_missing(const Monitor *m);

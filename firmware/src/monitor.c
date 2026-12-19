@@ -63,7 +63,7 @@ void monitor_accept(Monitor *m, const Sample *s)
         (s->x_mg > 500 || s->x_mg < -500 || s->y_mg > 500 || s->y_mg < -500)) {
         conditions |= TILT_ALERT;
     }
-    m->active = conditions & m->previous;
+    m->active = (m->active & CRY_ALERT) | (conditions & m->previous);
     m->previous = conditions;
     m->acknowledged &= m->active;
 }
@@ -73,8 +73,17 @@ void monitor_tick(Monitor *m, uint32_t now)
     if ((uint32_t)(now - m->sample.ms) > 3000U) {
         m->stale = true;
         m->sample.valid = 0;
-        m->active = m->previous = m->acknowledged = 0;
+        m->previous = 0;
+        m->active &= CRY_ALERT;
+        m->acknowledged &= m->active;
     }
+}
+
+void monitor_cry(Monitor *m, bool confirmed)
+{
+    if (confirmed) m->active |= CRY_ALERT;
+    else m->active &= ~CRY_ALERT;
+    m->acknowledged &= m->active;
 }
 
 void monitor_ack(Monitor *m)

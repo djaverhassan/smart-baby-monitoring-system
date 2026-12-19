@@ -59,6 +59,14 @@ static void control_task(void *arg)
             monitor_accept(m, &s);
         }
         monitor_tick(m, now);
+        bool audio_changed = audio_receive(&view.audio);
+        bool network_changed = network_receive(&view.network);
+        now = xTaskGetTickCount();
+        if (now - view.audio.ms > 2500 && view.audio.state != MIC_DMA_FAULT) {
+            view.audio.state = MIC_DMA_FAULT;
+            audio_changed = true;
+        }
+        monitor_cry(m, view.audio.state == MIC_OK && view.audio.result.detected);
         if (view.testing && now - test_start >= 2000) view.testing = false;
         if (pressed(&right, KEY_TEST)) {
             view.testing = true;
@@ -73,11 +81,12 @@ static void control_task(void *arg)
         if ((ringing & ~was_ringing) || (view.testing && !was_testing)) beep_start = now;
         /* 120 ms pulse, repeated every 5 seconds until acknowledged. */
         buzzer_set((view.testing || ringing) && (now - beep_start) % 5000 < 120);
-        bool fault = m->stale || (m->received && monitor_missing(m));
+        bool fault = m->stale || (m->received && monitor_missing(m)) || view.audio.state > MIC_OK;
         bool red = view.testing || m->active || (fault && now % 500 < 250);
         HAL_GPIO_WritePin(GPIOF, BOARD_LED_R_Pin, red ? GPIO_PIN_RESET : GPIO_PIN_SET);
         HAL_GPIO_WritePin(GPIOF, BOARD_LED_B_Pin, now % 1000 < 100 ? GPIO_PIN_RESET : GPIO_PIN_SET);
-        if (initial || fresh || ack || was_testing != view.testing || was_stale != m->stale) {
+        if (initial || fresh || audio_changed || network_changed || ack ||
+            was_testing != view.testing || was_stale != m->stale) {
             initial = false;
             xQueueOverwrite(screens, &view);
             if (xQueueSend(logs, &view, 0) != pdPASS) ++view.log_drops;
@@ -110,6 +119,12 @@ static void logger_task(void *arg)
                        (unsigned long)v.period_ms, (unsigned)s->valid, (unsigned)m->stale,
                        (unsigned)m->active, (unsigned)m->acknowledged, (unsigned)v.testing,
                        (unsigned long)v.log_drops);
+        const AudioStatus *a = &v.audio;
+        console_printf("mic=%s audio_ms=%lu score_pm=%u peak=%u clips=%u blocks=%u missed=%lu worst_us=%lu stack_words=%u\r\n",
+                       audio_name(a->state), (unsigned long)a->ms, (unsigned)a->result.score,
+                       (unsigned)a->result.peak, (unsigned)a->result.clipped,
+                       (unsigned)a->result.usable, (unsigned long)a->missed,
+                       (unsigned long)a->worst_us, audio_stack_margin());
         if (m->received && !m->stale) {
             if (s->valid & CLIMATE) console_printf("temp_dC=%d rh_dPct=%u\r\n", s->temp_dC, (unsigned)s->humidity_dPct);
             else console_write("AHT21 unavailable\r\n");
@@ -138,6 +153,10 @@ void start_application(void)
     MX_I2C2_Init();
     aht_init();
     buzzer_init();
+    audio_prepare();
+    console_write("Room monitor | LEFT mute | RIGHT test | PCM16 16 kHz, local inference\r\n");
+    audio_create();
+    network_create();
     samples = xQueueCreate(1, sizeof(Sample));
     screens = xQueueCreate(1, sizeof(Snapshot));
     logs = xQueueCreate(8, sizeof(Snapshot));
@@ -148,5 +167,4 @@ void start_application(void)
         xTaskCreate(logger_task, "log", 640, NULL, 1, NULL) != pdPASS) {
         Error_Handler();
     }
-    console_write("Local sensors only | LEFT mute | RIGHT test | Wi-Fi and cry detection off\r\n");
 }

@@ -28,7 +28,7 @@ def run():
         subprocess.run([tool("gcc"), "-mcpu=cortex-m4", "-mthumb", "-Os", "-std=c11",
                         "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-nostartfiles",
                         "-Wl,-e,main", f"-Wl,-Ttext={base:#x}", "-Iinclude", "src/monitor.c",
-                        "test/monitor_test.c", "-o", elf], cwd=ROOT, check=True)
+                        "src/rw007.c", "test/monitor_test.c", "-o", elf], cwd=ROOT, check=True)
         subprocess.run([tool("objcopy"), "-O", "binary", elf, image], check=True)
         symbols = subprocess.check_output([tool("nm"), elf], text=True).splitlines()
         entry = next(int(s.split()[0], 16) for s in symbols if s.endswith(" T main"))
@@ -44,7 +44,7 @@ def run():
         line = cpu.reg_read(UC_ARM_REG_R0)
         if line:
             raise SystemExit(f"Failed at monitor_test.c line {line}")
-        print("PASS: sensor decoding, alert confirmation, acknowledgement, faults and tick wrap")
+        print("PASS: sensor decoding, independent audio/environment alerts, tick wrap and RW007 frames")
 
 
 if __name__ == "__main__":
