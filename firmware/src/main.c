@@ -1,5 +1,6 @@
 #include "main.h"
 #include "console.h"
+#include "health.h"
 #include "lcd.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -14,6 +15,7 @@ int main(void)
     MX_USART1_UART_Init();
     console_printf("\r\nRT-Spark | Room monitor | %lu Hz | FreeRTOS %s\r\n",
                    (unsigned long)SystemCoreClock, tskKERNEL_VERSION_NUMBER);
+    health_boot();
     MX_FSMC_Init();
     uint16_t panel = lcd_init();
     console_printf("LCD ID=0x%04x\r\n", (unsigned)panel);

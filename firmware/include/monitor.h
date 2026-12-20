@@ -19,15 +19,21 @@ bool decode_aht21(Sample *s, const uint8_t frame[7]);
 void decode_ap3216(Sample *s, const uint8_t frame[4]);
 void decode_icm(Sample *s, const uint8_t frame[6]);
 
+/* LEFT mutes the active alerts for this long. Alerts still active then ring again. */
+#ifndef MUTE_MS
+#define MUTE_MS 600000U
+#endif
+
 enum { TEMP_ALERT = 1, RH_ALERT = 2, TILT_ALERT = 4, CRY_ALERT = 8 };
 typedef struct {
     Sample sample;
+    uint32_t muted_at;
     uint8_t previous, active, acknowledged;
     bool received, stale;
 } Monitor;
 
 void monitor_accept(Monitor *m, const Sample *s);
 void monitor_tick(Monitor *m, uint32_t now);
-void monitor_ack(Monitor *m);
+void monitor_ack(Monitor *m, uint32_t now);
 void monitor_cry(Monitor *m, bool confirmed);
 uint8_t monitor_missing(const Monitor *m);

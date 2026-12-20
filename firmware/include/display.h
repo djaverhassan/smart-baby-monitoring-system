@@ -7,7 +7,7 @@ typedef struct {
     Monitor monitor;
     AudioStatus audio;
     NetState network;
-    bool testing;
+    bool testing, restarted;  /* restarted: show the restart notice until LEFT */
     uint32_t period_ms, worst_late_ms, log_drops;
 } Snapshot;
 

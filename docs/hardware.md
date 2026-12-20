@@ -33,13 +33,26 @@ All GPIO and bus setup uses STM32Cube HAL. The scheduler and HAL share a 1 kHz S
 
 The sensor task owns both buses. Samples and display updates use separate one-slot overwrite queues. Each item is copied, so readers cannot see a partial update. The logger has an eight-entry queue with a drop counter. A slow terminal cannot block the control task. Only the LCD task draws after startup.
 
-The demonstration alarm requires two consecutive readings outside 15–35 °C or 25–80% RH, or two readings with over 500 mg on either horizontal axis. These deliberately broad limits let a team demonstrate alerts without treating ordinary small changes as events. Acknowledgement lasts until that condition clears. New conditions can still sound. Missing measurements raise a visible fault and interrupt confirmation for the affected condition. These settings have no clinical interpretation.
+The demonstration alarm requires two consecutive readings outside 15–35 °C or 25–80% RH, or two readings with over 500 mg on either horizontal axis. These deliberately broad limits let a team demonstrate alerts without treating ordinary small changes as events. An alert clears once a reading is back inside its limit by a margin of 0.5 °C, 3% RH or 100 mg, so a reading that hovers on a limit cannot keep re-sounding. LEFT mutes the active alerts for 10 minutes (`MUTE_MS`). Alerts still active after that sound again, and pressing LEFT again starts a new 10 minutes. A muted alert that clears and later returns sounds again. New conditions can still sound. Missing measurements raise a visible fault and interrupt confirmation for the affected condition. These settings have no clinical interpretation.
 
 ## Serial output
 
 `ms` and `sample_ms` are milliseconds since scheduler start. `dt` is the interval between acquisition completions. `valid` is a hexadecimal bitmask with climate 01, light 02, proximity 04 and acceleration 08. All four together give 0f. `alarm` and `ack` use temperature 01, humidity 02 and device tilt 04. `test` marks a manual alarm test. `drops` counts missed log snapshots.
 
 Temperature and humidity values use tenths of a degree Celsius and tenths of a percent. `accel_mg` is X,Y,Z in thousandths of g. Invalid measurements are omitted and identified as unavailable. Every five seconds of fresh samples the log reports minimum free FreeRTOS heap in bytes, per-task minimum unused stack in words and the worst control wake delay in milliseconds.
+
+## Watchdog and restart record
+
+The control task starts the independent watchdog (IWDG, about 2 s from the LSI oscillator, frozen while a debugger halts the core) and refreshes it every 20 ms. It refreshes only while the sensors, audio, lcd and log tasks have each checked in within the last 3 s. The network task is not watched because it blocks for long periods by design. A task that stops checking in, a fault, a failed FreeRTOS assertion, a stack overflow or a heap failure restarts the board within about five seconds. A failure before the scheduler starts still blinks until reset.
+
+Before restarting, the firmware saves the cause in the top 64 bytes of the CCM RAM at 0x1000FFC0. Nothing else uses CCM and the startup code leaves it alone, so the record survives a reset but not a power cycle. The next boot prints it once after the banner and clears it. Faults include the program counter, which `arm-none-eabi-addr2line -f -e .pio/build/rtspark/firmware.elf <pc>` resolves to a function.
+
+| Boot line | Meaning |
+| --- | --- |
+| `reset=power on`, `reset=software`, `reset=reset pin` | Normal start. Uploads reset through software. |
+| `reset=watchdog after=stall task=sensors silent_ms=3020` | The named task stopped checking in. |
+| `reset=watchdog after=HardFault task=lcd pc=… lr=… cfsr=… hfsr=…` | CPU fault. `task=interrupt` means it occurred in an interrupt handler. |
+| `after=stack overflow`, `after=heap exhausted`, `after=assert at=tasks.c:1234`, `after=error caller=…` | FreeRTOS hooks, assertions and `Error_Handler` |
 
 ## Source attribution
 

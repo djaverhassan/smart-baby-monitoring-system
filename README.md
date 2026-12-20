@@ -30,10 +30,10 @@ If there are multiple ports, use `pio device list` and add `-p COMx` to the moni
 | Start flat on a desk | Temperature, relative humidity, light, proximity counts and a device tilt indicator. PF11 pulses once per second. |
 | Press RIGHT | One short tone, red LED and a two-second test message. |
 | Tilt the board along one axis for three seconds | The tilt alert activates after two qualifying samples. The red LED stays on and a short tone repeats every five seconds. |
-| Press LEFT | Silence the current alerts. Restore the board to level and tilt again to check that the alarm rearms. |
+| Press LEFT | Silence the current alerts for 10 minutes. Alerts that are still active then sound again. Restore the board to level and tilt again to check that the alarm rearms. |
 | Cover the light sensor with a card, then remove it | Light and raw proximity values should change. Bright IR can invalidate proximity alone. |
 
-A flashing red LED with **Sensor fault** indicates missing readings. Inspect the serial output for the device name. Dashes mean unavailable. If no new sample arrives for more than three seconds the display clears all readings. A rapid red blink with a frozen or blank display indicates an initialization failure, exception, or FreeRTOS memory hook.
+A flashing red LED with **Sensor fault** indicates missing readings. Inspect the serial output for the device name. Dashes mean unavailable. If no new sample arrives for more than three seconds the display clears all readings. A rapid red blink with a frozen or blank display that continues indicates an initialization failure. Once the monitor is running, an exception, a FreeRTOS memory hook or a task that stops responding restarts the board within about five seconds. The next boot prints `reset=` with the saved cause, and the LCD header shows **Restart: task hung**, **Restart: fault** or **Watchdog restart** until LEFT is pressed.
 
 [Board wiring, task design and serial fields](docs/hardware.md) · [Validation record and bench checklist](docs/validation.md)
 
