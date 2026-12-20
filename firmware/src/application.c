@@ -2,6 +2,7 @@
 #include "display.h"
 #include "sensors.h"
 #include "console.h"
+#include "health.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -14,6 +15,7 @@ static void sense_task(void *arg)
     (void)arg;
     TickType_t next = xTaskGetTickCount();
     for (;;) {
+        health_checkin(WATCH_SENSORS);
         Sample s;
         sensors_read(&s);
         xQueueOverwrite(samples, &s);
@@ -39,12 +41,13 @@ static bool pressed(Button *key, uint16_t pin)
 static void control_task(void *arg)
 {
     (void)arg;
-    Snapshot view = {0};
+    Snapshot view = {.restarted = health_notice() != NULL};
     Monitor *m = &view.monitor;
     Button left = {0}, right = {0};
     TickType_t next = xTaskGetTickCount();
     uint32_t beep_start = 0, test_start = 0;
     bool initial = true;
+    health_start();
     for (;;) {
         uint32_t now = xTaskGetTickCount();
         uint32_t late = now - next;
@@ -75,7 +78,8 @@ static void control_task(void *arg)
         bool ack = pressed(&left, KEY_ACK);
         if (ack) {
             view.testing = false;
-            monitor_ack(m);
+            view.restarted = false;
+            monitor_ack(m, now);
         }
         uint8_t ringing = m->active & ~m->acknowledged;
         if ((ringing & ~was_ringing) || (view.testing && !was_testing)) beep_start = now;
@@ -86,11 +90,12 @@ static void control_task(void *arg)
         HAL_GPIO_WritePin(GPIOF, BOARD_LED_R_Pin, red ? GPIO_PIN_RESET : GPIO_PIN_SET);
         HAL_GPIO_WritePin(GPIOF, BOARD_LED_B_Pin, now % 1000 < 100 ? GPIO_PIN_RESET : GPIO_PIN_SET);
         if (initial || fresh || audio_changed || network_changed || ack ||
-            was_testing != view.testing || was_stale != m->stale) {
+            ringing != was_ringing || was_testing != view.testing || was_stale != m->stale) {
             initial = false;
             xQueueOverwrite(screens, &view);
             if (xQueueSend(logs, &view, 0) != pdPASS) ++view.log_drops;
         }
+        health_feed();
         vTaskDelayUntil(&next, pdMS_TO_TICKS(20));
     }
 }
@@ -101,7 +106,8 @@ static void display_task(void *arg)
     display_init();
     for (;;) {
         Snapshot view;
-        if (xQueueReceive(screens, &view, portMAX_DELAY) == pdPASS) display_update(&view);
+        health_checkin(WATCH_DISPLAY);
+        if (xQueueReceive(screens, &view, pdMS_TO_TICKS(1000)) == pdPASS) display_update(&view);
     }
 }
 
@@ -111,7 +117,8 @@ static void logger_task(void *arg)
     uint32_t last_stats = 0;
     for (;;) {
         Snapshot v;
-        if (xQueueReceive(logs, &v, portMAX_DELAY) != pdPASS) continue;
+        health_checkin(WATCH_LOG);
+        if (xQueueReceive(logs, &v, pdMS_TO_TICKS(1000)) != pdPASS) continue;
         const Monitor *m = &v.monitor;
         const Sample *s = &m->sample;
         console_printf("ms=%lu sample_ms=%lu dt=%lu valid=%02x stale=%u alarm=%02x ack=%02x test=%u drops=%lu\r\n",

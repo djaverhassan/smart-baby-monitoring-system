@@ -1,5 +1,6 @@
 #include "display.h"
 #include "lcd.h"
+#include "health.h"
 #include <stdio.h>
 
 #define BACK    0x08e5
@@ -14,10 +15,19 @@ static void label(unsigned x, unsigned y, const char *text)
     lcd_draw_string(x, y, text, LCD_FONT_16, MUTED, BACK);
 }
 
+/* The header shows the restart notice in place of the title until LEFT. */
+static void title(bool restarted)
+{
+    const char *notice = restarted ? health_notice() : NULL;
+    lcd_fill_rect(8, 6, 170, 26, BACK);
+    if (notice) lcd_draw_string(8, 11, notice, LCD_FONT_16, AMBER, BACK);
+    else lcd_draw_string(8, 6, "Room monitor", LCD_FONT_24, LCD_WHITE, BACK);
+}
+
 void display_init(void)
 {
     lcd_clear(BACK);
-    lcd_draw_string(8, 6, "Room monitor", LCD_FONT_24, LCD_WHITE, BACK);
+    title(false);
     lcd_fill_rect(8, 35, 224, 1, RULE);
     label(8, 44, "TEMP / C");
     label(128, 44, "HUMIDITY / %");
@@ -51,6 +61,11 @@ void display_update(const Snapshot *view)
 {
     const Monitor *m = &view->monitor;
     const Sample *s = &m->sample;
+    static bool restart_shown;
+    if (view->restarted != restart_shown) {
+        restart_shown = view->restarted;
+        title(restart_shown);
+    }
     char net[8];
     snprintf(net, sizeof net, "%6s", network_name(view->network));
     lcd_draw_string(184, 11, net, LCD_FONT_16, view->network == NET_LAN ? AQUA : AMBER, BACK);

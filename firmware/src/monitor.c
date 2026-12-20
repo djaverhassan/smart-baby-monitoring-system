@@ -47,21 +47,41 @@ void decode_icm(Sample *s, const uint8_t frame[6])
     s->valid |= MOTION;
 }
 
+/* Classroom demonstration limits. An alert starts after two consecutive
+ * samples beyond a limit. It ends once a sample is back inside the limit by
+ * the margin, so a reading that hovers on a limit cannot keep re-sounding.
+ * Each condition rearms independently after it clears. */
+enum {
+    TEMP_LOW_dC = 150, TEMP_HIGH_dC = 350, TEMP_MARGIN_dC = 5,
+    RH_LOW_dPct = 250, RH_HIGH_dPct = 800, RH_MARGIN_dPct = 30,
+    TILT_mg = 500, TILT_MARGIN_mg = 100
+};
+
+static bool beyond(int value, int low, int high, int margin, bool active)
+{
+    if (active) {
+        low += margin;
+        high -= margin;
+    }
+    return value < low || value > high;
+}
+
 void monitor_accept(Monitor *m, const Sample *s)
 {
     m->received = true;
     m->stale = false;
     m->sample = *s;
-    /* Classroom demonstration thresholds. Require two consecutive samples.
-     * Each condition rearms independently after it clears. */
     uint8_t conditions = 0;
     if (s->valid & CLIMATE) {
-        if (s->temp_dC < 150 || s->temp_dC > 350) conditions |= TEMP_ALERT;
-        if (s->humidity_dPct < 250 || s->humidity_dPct > 800) conditions |= RH_ALERT;
+        if (beyond(s->temp_dC, TEMP_LOW_dC, TEMP_HIGH_dC, TEMP_MARGIN_dC,
+                   m->active & TEMP_ALERT)) conditions |= TEMP_ALERT;
+        if (beyond(s->humidity_dPct, RH_LOW_dPct, RH_HIGH_dPct, RH_MARGIN_dPct,
+                   m->active & RH_ALERT)) conditions |= RH_ALERT;
     }
-    if ((s->valid & MOTION) &&
-        (s->x_mg > 500 || s->x_mg < -500 || s->y_mg > 500 || s->y_mg < -500)) {
-        conditions |= TILT_ALERT;
+    if (s->valid & MOTION) {
+        bool held = m->active & TILT_ALERT;
+        if (beyond(s->x_mg, -TILT_mg, TILT_mg, TILT_MARGIN_mg, held) ||
+            beyond(s->y_mg, -TILT_mg, TILT_mg, TILT_MARGIN_mg, held)) conditions |= TILT_ALERT;
     }
     m->active = (m->active & CRY_ALERT) | (conditions & m->previous);
     m->previous = conditions;
@@ -77,6 +97,7 @@ void monitor_tick(Monitor *m, uint32_t now)
         m->active &= CRY_ALERT;
         m->acknowledged &= m->active;
     }
+    if (m->acknowledged && (uint32_t)(now - m->muted_at) >= MUTE_MS) m->acknowledged = 0;
 }
 
 void monitor_cry(Monitor *m, bool confirmed)
@@ -86,9 +107,11 @@ void monitor_cry(Monitor *m, bool confirmed)
     m->acknowledged &= m->active;
 }
 
-void monitor_ack(Monitor *m)
+/* One mute period covers every alert active now. Pressing again restarts it. */
+void monitor_ack(Monitor *m, uint32_t now)
 {
     m->acknowledged = m->active;
+    m->muted_at = now;
 }
 
 uint8_t monitor_missing(const Monitor *m)

@@ -43,7 +43,7 @@ int main(void)
     CHECK(!m.active);
     monitor_accept(&m, &s);
     CHECK(m.active == TEMP_ALERT);
-    monitor_ack(&m);
+    monitor_ack(&m, 1000);
     CHECK(m.acknowledged == TEMP_ALERT);
     s.x_mg = -600;
     monitor_accept(&m, &s);
@@ -66,7 +66,7 @@ int main(void)
     monitor_accept(&m, &s);
     CHECK(!m.stale && !m.active && !monitor_missing(&m));
     monitor_cry(&m, true);
-    monitor_ack(&m);
+    monitor_ack(&m, 3000);
     monitor_accept(&m, &s);
     CHECK(m.active == (CRY_ALERT | RH_ALERT) && m.acknowledged == CRY_ALERT);
     monitor_tick(&m, 6100);
@@ -74,6 +74,78 @@ int main(void)
     monitor_cry(&m, false);
     monitor_cry(&m, true);
     CHECK(m.active == CRY_ALERT && !m.acknowledged);
+
+    /* An alert holds until the reading is back inside the limit by the margin,
+     * and acknowledgement survives readings inside the margin. */
+    Monitor band = {0};
+    s = (Sample){.valid = ALL_READINGS, .ms = 10000, .temp_dC = 351, .humidity_dPct = 500};
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    CHECK(band.active == TEMP_ALERT);
+    monitor_ack(&band, 10000);
+    s.temp_dC = 346;
+    monitor_accept(&band, &s);
+    CHECK(band.active == TEMP_ALERT && band.acknowledged == TEMP_ALERT);
+    s.temp_dC = 345;
+    monitor_accept(&band, &s);
+    CHECK(!band.active && !band.acknowledged);
+    s.temp_dC = 349;
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    CHECK(!band.active);
+    s.temp_dC = 149;
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    CHECK(band.active == TEMP_ALERT);
+    s.temp_dC = 154;
+    monitor_accept(&band, &s);
+    CHECK(band.active == TEMP_ALERT);
+    s.temp_dC = 155;
+    monitor_accept(&band, &s);
+    CHECK(!band.active);
+    s.humidity_dPct = 801;
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    s.humidity_dPct = 771;
+    monitor_accept(&band, &s);
+    CHECK(band.active == RH_ALERT);
+    s.humidity_dPct = 770;
+    monitor_accept(&band, &s);
+    CHECK(!band.active);
+    s.y_mg = 501;
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    s.y_mg = -401;
+    monitor_accept(&band, &s);
+    CHECK(band.active == TILT_ALERT);
+    s.y_mg = 400;
+    monitor_accept(&band, &s);
+    CHECK(!band.active);
+    s.x_mg = 450;
+    monitor_accept(&band, &s);
+    monitor_accept(&band, &s);
+    CHECK(!band.active);
+
+    /* A mute lasts MUTE_MS, across tick rollover. Alerts still active ring again. */
+    Monitor q = {0};
+    uint32_t t = UINT32_MAX - 100;
+    s = (Sample){.valid = ALL_READINGS, .ms = t, .temp_dC = 360, .humidity_dPct = 500};
+    monitor_accept(&q, &s);
+    monitor_accept(&q, &s);
+    monitor_cry(&q, true);
+    monitor_ack(&q, t);
+    CHECK(q.acknowledged == (TEMP_ALERT | CRY_ALERT));
+    s.ms = t + MUTE_MS - 1;
+    monitor_accept(&q, &s);
+    monitor_tick(&q, s.ms);
+    CHECK(q.acknowledged == (TEMP_ALERT | CRY_ALERT));
+    s.ms = t + MUTE_MS;
+    monitor_accept(&q, &s);
+    monitor_tick(&q, s.ms);
+    CHECK(q.active == (TEMP_ALERT | CRY_ALERT) && !q.acknowledged);
+    monitor_ack(&q, s.ms);
+    monitor_tick(&q, s.ms + 1);
+    CHECK(q.acknowledged == (TEMP_ALERT | CRY_ALERT));
 
     /* Reject bad phases, stale sequences and bogus lengths before any copy. */
     uint8_t h[16] = {0,0x41,0,0,0x34,0x12,24,0,0xfe,0xdc,0xba,0x98,0x76,0x54,0x32,0x10};

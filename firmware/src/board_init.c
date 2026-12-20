@@ -1,5 +1,6 @@
 /* RT-Spark clock, LCD, GPIO and I2C configuration adapted from BCA182 Lab 2. */
 #include "main.h"
+#include "health.h"
 
 I2C_HandleTypeDef hi2c2;
 UART_HandleTypeDef  huart1;
@@ -260,10 +261,13 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
 void Error_Handler(void)
 {
     __disable_irq();
+    /* Ignored if a fault or hook already saved a more specific cause. */
+    health_record(HEALTH_ERROR, NULL, (uint32_t)__builtin_return_address(0), 0, 0, 0);
     if (buzzer.Instance != NULL) buzzer_set(false);
     __HAL_RCC_GPIOF_CLK_ENABLE();
     gpio_output(BOARD_LED_R_GPIO_Port, BOARD_LED_R_Pin, GPIO_PIN_SET);
-    /* Fast blink of the on-board red LED: an init step failed */
+    /* Fast blink of the on-board red LED. Before the watchdog starts this
+     * continues until reset. Once it runs, the board restarts in about 2 s. */
     for (;;) {
         HAL_GPIO_TogglePin(BOARD_LED_R_GPIO_Port, BOARD_LED_R_Pin);
         for (volatile uint32_t i = 0; i < 2000000; i++) {

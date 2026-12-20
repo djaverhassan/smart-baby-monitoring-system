@@ -1,5 +1,6 @@
 #include "main.h"
 #include "audio.h"
+#include "health.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -50,6 +51,7 @@ static void process_audio(void *unused)
     uint32_t last = 0;
     if (!prepared || !capture_start()) dma_error = true;
     for (;;) {
+        health_checkin(WATCH_AUDIO);
         if (dma_error) {
             publish(&report, prepared ? MIC_DMA_FAULT : MIC_INIT_FAULT);
             vTaskDelay(pdMS_TO_TICKS(1000));

@@ -30,6 +30,17 @@ python firmware/tools/test_arm.py
 
 On the original Windows setup, the PlatformIO Python interpreter is also available as `& "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"` in place of `python`. For a native C toolchain, compile `firmware/src/monitor.c` with `firmware/test/monitor_test.c` and `-Ifirmware/include`. A zero exit code indicates success.
 
+## Watchdog drills on the board
+
+On 20 December 2026 two temporary builds ran on the RT-Spark over the ST-LINK port. They were not committed.
+
+| Drill | Serial record on the next boot | Timing |
+| --- | --- | --- |
+| Sensing task blocked after 15 s | `reset=watchdog after=stall task=sensors silent_ms=3020` | Stall detected 3 s after the last check-in, restart about 2 s later, repeated each cycle |
+| Undefined instruction in the sensing task after 15 s | `reset=watchdog after=HardFault task=sensors pc=0x08006548 cfsr=0x00010000 hfsr=0x40000000` | The PC resolved to `sense_task` in that build |
+
+The production build then ran for 170 s without a watchdog restart. Minimum free heap stayed at 8,320 B, with no missed audio blocks or dropped log records. After LEFT was pressed, the humidity alert stayed muted for the remaining 85 s while the tilt alert started and cleared several times. Unit tests cover alarm hysteresis and mute expiry, including tick rollover.
+
 ## Pending bench evidence
 
 No serial device appeared during the development check. The emulator only runs the pure C decoding and event logic. No physical sensor, display, sound, upload or real-time behavior has been measured yet.
@@ -38,6 +49,7 @@ No serial device appeared during the development check. The emulator only runs t
 2. Upload the monitor and record at least one minute on a flat surface. Capture the valid mask, range of sample intervals, maximum wake delay, minimum free heap, all four minimum stack margins and dropped log count.
 3. Compare temperature and humidity with a reference instrument if available. Record lighting changes and proximity counts as a card moves near the sensor. Record acceleration before, during and after a controlled tilt.
 4. Check RIGHT, LEFT, alarm rearming and a reset. Confirm that muted conditions remain visible. Save the serial record alongside observations of the display, LEDs and buzzer.
-5. For a controlled acquisition pause, use a debugger with FreeRTOS task control or a temporary test build that delays only the sensing task by five seconds. Check that the LCD clears prior readings after three seconds and recovers on fresh samples. Keep test changes out of the production build.
+5. For a controlled acquisition pause, use a temporary test build in which the sensing task keeps running but stops publishing samples for five seconds. Check that the LCD clears prior readings after three seconds and recovers on fresh samples. A sensing task that stops for more than three seconds now restarts the board through the watchdog. Keep test changes out of the production build.
+6. Press LEFT during an alert and check that it stays silent for 10 minutes, then sounds again if the condition remains. For a quicker check, build with `PLATFORMIO_BUILD_FLAGS=-DMUTE_MS=15000`.
 
 Later milestones require independent cry and background examples, notification timing, Wi-Fi loss and recovery, app history and acknowledgement, and a full system demonstration. The local checks above do not cover those requirements.

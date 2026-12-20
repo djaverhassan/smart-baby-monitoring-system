@@ -10,6 +10,8 @@
 extern "C" {
 #endif
 extern uint32_t SystemCoreClock;
+/* Saves the file and line for the next boot, then stops (src/health.c). */
+void health_assert(const char *file, int line) __attribute__((noreturn));
 #ifdef __cplusplus
 }
 #endif
@@ -59,7 +61,7 @@ extern uint32_t SystemCoreClock;
     ( configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << ( 8 - configPRIO_BITS ) )
 
 #define configASSERT( x ) \
-    if( ( x ) == 0 ) { taskDISABLE_INTERRUPTS(); for( ;; ) {} }
+    if( ( x ) == 0 ) { health_assert( __FILE__, __LINE__ ); }
 
 /* ---- Optional API -------------------------------------------------------- */
 #define INCLUDE_vTaskDelay                      1
